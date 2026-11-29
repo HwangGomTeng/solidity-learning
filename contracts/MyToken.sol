@@ -5,7 +5,7 @@ import "./ManagedAccess.sol";
 
 contract MyToken is ManagedAccess {
     event Transfer(address indexed from, address indexed to, uint256 value);
-    event Approval(address spender, uint256 amount);
+    event Approval(address indexed spender, uint256 amount);
 
     string public name;
     string public symbol;
@@ -65,5 +65,8 @@ contract MyToken is ManagedAccess {
         balanceOf[to] += amount;
 
         emit Transfer(msg.sender, to, amount);
+    }
+    function faucet(uint256 amount) external {
+        _mint(amount, msg.sender);
     }
 }

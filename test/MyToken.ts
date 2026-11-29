@@ -4,21 +4,10 @@ import { MyToken } from "../typechain-types";
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { DECIMALS, MINTING_AMOUNT } from "./constant";
 
-/*
-
-  1. approve : signer1에게 signer0의 자산 이동권한 부여
-  2. transferFrom: signer1이 signer0의 MT토큰을 자신의 주소(signer1)에게 전송
-  3. balance확인
-
-*/
-
-const MINTING_AMOUNT = 100n;
-const DECIMALS = 18n;
-const fmt = (v: bigint) => hre.ethers.formatUnits(v, DECIMALS) + " MT";
-
 describe("My Token", () => {
   let myTokenC: MyToken;
   let signers: HardhatEthersSigner[];
+
   beforeEach("should deploy", async () => {
     signers = await hre.ethers.getSigners();
     myTokenC = await hre.ethers.deployContract("MyToken", [
@@ -28,6 +17,7 @@ describe("My Token", () => {
       MINTING_AMOUNT,
     ]);
   });
+
   describe("Basic state value check", () => {
     it("should return name", async () => {
       expect(await myTokenC.name()).equal("MyToken");
@@ -40,35 +30,41 @@ describe("My Token", () => {
     });
     it("should return 100 totalSupply", async () => {
       expect(await myTokenC.totalSupply()).equal(
-        MINTING_AMOUNT * 10n ** DECIMALS,
+        MINTING_AMOUNT * 10n ** BigInt(DECIMALS),
       );
     });
   });
 
-  // 1MT = 1 * 10^18
   describe("Mint", () => {
     it("should return 1MT balance for signer 0", async () => {
       const signer0 = signers[0];
-      expect(await myTokenC.balanceOf(signer0)).equal(
-        MINTING_AMOUNT * 10n ** DECIMALS,
+      expect(await myTokenC.balanceOf(signer0.address)).equal(
+        MINTING_AMOUNT * 10n ** BigInt(DECIMALS),
       );
     });
 
-    //TDD: Test Driben Development
-    it("should return or revert when minting infinitly", async () => {
+    it("should revert when a non-manager mints", async () => {
       const hacker = signers[2];
-      const mintingAgainAmount = hre.ethers.parseUnits("10000", DECIMALS);
+      const mintingAmount = hre.ethers.parseUnits("10000", DECIMALS);
       await expect(
-        myTokenC.connect(hacker).mint(mintingAgainAmount, hacker.address),
+        myTokenC.connect(hacker).mint(mintingAmount, hacker.address),
       ).to.be.revertedWith("You are not authorized to manage this contract");
     });
+
+    it("should mint tokens via faucet", async () => {
+      const signer1 = signers[1];
+      const faucetAmount = hre.ethers.parseUnits("50", DECIMALS);
+      await myTokenC.connect(signer1).faucet(faucetAmount);
+      expect(await myTokenC.balanceOf(signer1.address)).equal(faucetAmount);
+    });
   });
+
   describe("Transfer", () => {
     it("should have 0.5MT", async () => {
       const signer0 = signers[0];
       const signer1 = signers[1];
       await expect(
-        await myTokenC.transfer(
+        myTokenC.transfer(
           hre.ethers.parseUnits("0.5", DECIMALS),
           signer1.address,
         ),
@@ -82,11 +78,9 @@ describe("My Token", () => {
       expect(await myTokenC.balanceOf(signer1.address)).equal(
         hre.ethers.parseUnits("0.5", DECIMALS),
       );
-      const filter = myTokenC.filters.Transfer(signer0.address);
-      const logs = await myTokenC.queryFilter(filter, 0, "latest");
     });
+
     it("should be reverted with insufficient balance error", async () => {
-      const signers = await hre.ethers.getSigners();
       const signer1 = signers[1];
       await expect(
         myTokenC.transfer(
@@ -96,6 +90,7 @@ describe("My Token", () => {
       ).to.be.revertedWith("insufficient balance");
     });
   });
+
   describe("TransferFrom", () => {
     it("should emit Approval event", async () => {
       const signer1 = signers[1];
@@ -108,8 +103,7 @@ describe("My Token", () => {
         .to.emit(myTokenC, "Approval")
         .withArgs(signer1.address, hre.ethers.parseUnits("10", DECIMALS));
     });
-    //--------------------------------------------------------------------------------------------------------------------
-    //권한이 없으면 막히는가? => o
+
     it("should be reverted with insufficient allowance error", async () => {
       const signer0 = signers[0];
       const signer1 = signers[1];
@@ -121,30 +115,25 @@ describe("My Token", () => {
           .transferFrom(signer0.address, signer1.address, amount),
       ).to.be.revertedWith("insufficient allowance");
     });
-    //--------------------------------------------------------------------------------------------------------------------
-    //권한을 주고 보내면 잘 보내지는가? => o
+
     it("should transfer 5MT to signer1 after approve", async () => {
       const signer0 = signers[0];
       const signer1 = signers[1];
       const amount = hre.ethers.parseUnits("5", DECIMALS);
 
-      //0. 초기 balance 확인
       const signer0Before = await myTokenC.balanceOf(signer0.address);
       expect(signer0Before).equal(hre.ethers.parseUnits("100", DECIMALS));
       expect(await myTokenC.balanceOf(signer1.address)).equal(0n);
 
-      //1. approve : signer1에게 signer0의 자산 이동권한 부여
       await myTokenC.approve(signer1.address, amount);
       expect(await myTokenC.allowance(signer0.address, signer1.address)).equal(
         amount,
       );
 
-      //2. transferFrom : signer1이 signer0의 MT를 자신에게 전송
       await myTokenC
         .connect(signer1)
         .transferFrom(signer0.address, signer1.address, amount);
 
-      //3. balance, allowance 확인
       expect(await myTokenC.balanceOf(signer0.address)).equal(
         signer0Before - amount,
       );
@@ -153,8 +142,7 @@ describe("My Token", () => {
         0n,
       );
     });
-    //--------------------------------------------------------------------------------------------------------------------
-    //민팅한 양보다 더 많은 양을 보내려 하면 에러가 나는가 => o
+
     it("should be reverted when sending more than minted amount", async () => {
       const signer0 = signers[0];
       const signer1 = signers[1];
@@ -172,7 +160,6 @@ describe("My Token", () => {
           .transferFrom(signer0.address, signer1.address, tooMuch),
       ).to.be.revertedWith("insufficient balance");
 
-      //revert 됐으니 balance는 그대로, allowance는 approve한 값 그대로여야 함
       expect(await myTokenC.balanceOf(signer0.address)).equal(signer0Before);
       expect(await myTokenC.balanceOf(signer1.address)).equal(0n);
       expect(await myTokenC.allowance(signer0.address, signer1.address)).equal(

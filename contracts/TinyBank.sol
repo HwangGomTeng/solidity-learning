@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import "./MultiManagedAccess.sol";
+//import하는 것도 MultiManagedAccess.sol에서 ManagedAccess.sol로
+import "./ManagedAccess.sol";
 
-// staking
+// stakin로
 // deposit(MyToken) / withdraw(MyToken)
 
 interface IMyToken {
@@ -12,7 +13,7 @@ interface IMyToken {
     function mint(uint256 amount, address owner) external;
 }
 
-contract TinyBank is MultiManagedAccess {
+contract TinyBank is ManagedAccess {
     event Staked(address from, uint256 amount);
     event Withdraw(uint256 amount, address to);
 
@@ -28,8 +29,8 @@ contract TinyBank is MultiManagedAccess {
 
     constructor(
         IMyToken _stakingToken,
-        address[] memory _managers
-    ) MultiManagedAccess(msg.sender, _managers) {
+        address _manager
+    ) ManagedAccess(msg.sender, _manager) {
         stakingToken = _stakingToken;
         rewardPerBlock = defaultRewardPerBlock;
     }
@@ -46,8 +47,8 @@ contract TinyBank is MultiManagedAccess {
         lastClaimedBlock[to] = block.number;
         _; //caller's code
     }
-
-    function setRewardPerBlock(uint256 _amount) external onlyAllConfirmed {
+    //OnlyAllConfirmed를 onlyManager로 변경
+    function setRewardPerBlock(uint256 _amount) external onlyManager {
         rewardPerBlock = _amount;
     }
 
@@ -65,5 +66,14 @@ contract TinyBank is MultiManagedAccess {
         staked[msg.sender] -= _amount;
         totalStaked -= _amount;
         emit Withdraw(_amount, msg.sender);
+    }
+    function currentReward(address to) external view returns (uint256) {
+        if (staked[to] > 0) {
+            uint256 blocks = block.number - lastClaimedBlock[to];
+
+            return (blocks * rewardPerBlock * staked[to]) / totalStaked;
+        } else {
+            return 0;
+        }
     }
 }
